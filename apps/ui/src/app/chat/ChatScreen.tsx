@@ -1,0 +1,141 @@
+import { useChat } from '@ai-sdk/react';
+import SendIcon from '@mui/icons-material/Send';
+import { Alert, Box, Chip, CircularProgress, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
+import type { UIMessage } from 'ai';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { store, useAppDispatch, useAppSelector } from '../../store';
+import { threadIdReceived } from '../../store/chat-slice';
+import { createChatTransport } from './chat-transport';
+import { GenieStatusPanel, type GenieStatusData } from './GenieStatusPanel';
+import { Markdown } from './Markdown';
+
+function messageText(message: UIMessage): string {
+  return message.parts
+    .map((part) => (part.type === 'text' ? part.text : ''))
+    .join('');
+}
+
+/** Latest Genie status for this message (each update replaces the previous one by id). */
+function genieStatus(message: UIMessage): GenieStatusData | undefined {
+  const parts = message.parts.filter((part) => part.type === 'data-genie-status') as Array<{ data: GenieStatusData }>;
+  return parts.at(-1)?.data;
+}
+
+/** Names of sub-agents the orchestrator delegated to in this message. */
+function delegatedAgents(message: UIMessage): string[] {
+  return message.parts
+    .filter((part) => part.type.startsWith('tool-agent-'))
+    .map((part) => part.type.replace('tool-agent-', ''));
+}
+
+export function ChatScreen({ chatId }: { chatId: string }) {
+  const dispatch = useAppDispatch();
+  const apiBaseUrl = useAppSelector((s) => s.chat.apiBaseUrl);
+  const [input, setInput] = useState('');
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const transport = useMemo(
+    () =>
+      createChatTransport({
+        apiBaseUrl,
+        getThreadId: () => store.getState().chat.threadId,
+        onThreadId: (id) => dispatch(threadIdReceived(id)),
+      }),
+    [apiBaseUrl, dispatch],
+  );
+
+  const { messages, sendMessage, status, error } = useChat({ id: chatId, transport });
+  const busy = status === 'submitted' || status === 'streaming';
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const send = () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    sendMessage({ text });
+    setInput('');
+  };
+
+  return (
+    <Stack sx={{ height: '100%', minHeight: 0 }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
+        {messages.length === 0 && (
+          <Typography color="text.secondary" align="center" sx={{ mt: 8 }}>
+            Ask a question about your data, for example: What is the average fare in samples.nyctaxi.trips?
+          </Typography>
+        )}
+        <Stack spacing={1.5}>
+          {messages.map((m) => {
+            const isUser = m.role === 'user';
+            const agents = delegatedAgents(m);
+            const status = isUser ? undefined : genieStatus(m);
+            const text = messageText(m);
+            return (
+              <Box key={m.id} sx={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }}>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    px: 2,
+                    py: 1.25,
+                    maxWidth: isUser ? '75%' : '100%',
+                    minWidth: 0,
+                    bgcolor: isUser ? 'primary.main' : 'transparent',
+                    color: isUser ? 'primary.contrastText' : 'text.primary',
+                  }}
+                >
+                  {agents.length > 0 && (
+                    <Stack direction="row" spacing={0.5} sx={{ mb: 1 }}>
+                      {agents.map((a) => (
+                        <Chip key={a} size="small" variant="outlined" label={`via ${a}`} />
+                      ))}
+                    </Stack>
+                  )}
+                  {status && <GenieStatusPanel data={status} />}
+                  {isUser ? (
+                    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                      {text}
+                    </Typography>
+                  ) : text ? (
+                    <Markdown text={text} />
+                  ) : (
+                    !status && <Typography color="text.secondary">…</Typography>
+                  )}
+                </Paper>
+              </Box>
+            );
+          })}
+        </Stack>
+        <div ref={bottomRef} />
+      </Box>
+
+      {error && (
+        <Alert severity="error" sx={{ mx: 2 }}>
+          {error.message}. Is the API running on {apiBaseUrl}?
+        </Alert>
+      )}
+
+      <Box
+        component="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+        sx={{ display: 'flex', gap: 1, p: 2, borderTop: 1, borderColor: 'divider' }}
+      >
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Type a message"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          autoFocus
+        />
+        <IconButton type="submit" color="primary" disabled={busy || !input.trim()} aria-label="Send">
+          {busy ? <CircularProgress size={22} /> : <SendIcon />}
+        </IconButton>
+      </Box>
+    </Stack>
+  );
+}

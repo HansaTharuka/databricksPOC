@@ -1,0 +1,2 @@
+DATABRICKS_HOST: https://dbc-27b4e145-1edf.cloud.databricks.com
+DATABRICKS_WORKSPACE_ID: 7474651251339107
