@@ -142,6 +142,58 @@ sequenceDiagram
 2. **User identity to Mastra:** `ChatService` puts the verified user into the Mastra `RequestContext`, next to `threadId`, so tools know who is asking.
 3. **API to Databricks:** replace the shared service principal token with an **on-behalf-of-user** token. The user's Okta identity is exchanged for a Databricks token through token federation. Genie then applies each user's own Unity Catalog permissions, and the service principal is no longer needed for chat.
 
+### Inside `databricks-auth.ts`
+
+The module is small, but each part has a reason.
+
+**1. `readDatabricksConfig()`**
+- Reads the host, workspace ID, client ID, client secret and scope from `.env`.
+- If any value is missing, it throws an error naming it, for example `Databricks config missing in .env: clientSecret`. This fails clearly at the first question instead of with a confusing 401 later.
+- The scope defaults to `ai-gateway genie`.
+
+**2. `fetchToken()`: the OAuth call**
+- Sends `POST https://<host>/oidc/v1/token`, the workspace-level OIDC token endpoint.
+- The client ID and secret go in an HTTP **Basic** `Authorization` header, not in the body.
+- The body is `grant_type=client_credentials` plus `scope`. The token can do only what those scopes allow.
+- On failure, the error carries the HTTP status and Databricks' `error_description`.
+- On success, it caches `{ token, expiresAt }`, where `expiresAt` is now plus `expires_in` (normally 3600 seconds).
+
+**3. `getDatabricksToken()`: cache and refresh**
+- **Refresh margin:** a cached token is reused only while it has more than 5 minutes left (`REFRESH_MARGIN_MS`), so a token never expires partway through a request.
+- **Shared refresh:** `inFlight ??= fetchToken(...)`. If ten questions arrive while there is no valid token, the first one starts the fetch and the other nine wait on the same promise. That is one token request, not ten.
+- **Reset:** `.finally(() => inFlight = null)` clears the promise after success or failure, so the next call can try again.
+
+**4. How the MCP client uses it**
+- `GenieMcpSession` receives `getToken` as a **function**, not a fixed token string.
+- `post()` calls `await this.getToken()` before **every** HTTP request: initialize, ask, each poll and cancel.
+- So a question that polls for up to 3 minutes (`GENIE_POLL_TIMEOUT_MS`) across the refresh point picks up the new token without any extra code.
+
+**Scopes compared**
+
+| Scope on the secret | Token request | Genie MCP call |
+|---|---|---|
+| `ai-gateway:read genie:read` | Works | Refused: `Invalid scope, required scopes: ai-gateway` |
+| `ai-gateway genie` | Works | **Works (in use)** |
+| `all-apis` | Works | Avoided: a leaked secret could call any API |
+
+- `ai-gateway` is required because Genie One MCP is served under `/ai-gateway/mcp-services/...`.
+- `genie` covers the Genie APIs.
+- Besides the scopes, each Genie Agent must be shared with `genie-poc-sp` at **Can Run**, or Genie One cannot use it.
+
+**Gaps in the current code**
+
+| Gap | Effect | Possible fix |
+|---|---|---|
+| No retry on HTTP 401 | If the secret is rotated or the token revoked early, the cached token keeps failing until it would have expired (up to about 55 minutes) | On a 401 in `post()`, clear the cache and retry once |
+| No timeout on the token request | If Databricks hangs, as it did during testing, every waiting caller stalls on the same `inFlight` promise | `signal: AbortSignal.timeout(10_000)` on the token `fetch` |
+| One global cache | Fine for one service principal, but cannot hold per-user tokens | Key the cache by user when moving to on-behalf-of-user tokens |
+| Secret in an environment variable | Acceptable for a POC | Load it from a secret store (Vault, AWS Secrets Manager or Azure Key Vault) in production |
+
+**On-behalf-of-user tokens in more detail**
+- **Exchange:** the user's verified Okta JWT is exchanged at the same `/oidc/v1/token` endpoint using `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`. Databricks must first be configured with a federation policy that trusts Okta's issuer.
+- **Effect:** Genie then applies each user's own Unity Catalog permissions, and each user gets their own Genie One memory instead of sharing `genie-poc-sp`'s.
+- **Code impact:** small. `GenieMcpSession` already takes `getToken` as a function, so only the token provider changes, plus passing the user through the Mastra `RequestContext`.
+
 ## 5. Testing the connection
 
 We used small standalone scripts that never print the secret or the token.
