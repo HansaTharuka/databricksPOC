@@ -186,7 +186,7 @@ apps/
             ├── agents/             orchestrator-agent.ts, genie-one-agent.ts
             ├── models/             mock-model.ts (scripted models, no LLM)
             ├── tools/              ask-genie.tool.ts
-            └── genie/              databricks-auth.ts, genie-mcp-client.ts
+            └── genie/              databricks-auth.ts, genie-mcp.ts (@mastra/mcp MCPClient), genie-types.ts
 research/                           proposal, findings, test results, screenshots
 ```
 

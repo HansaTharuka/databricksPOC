@@ -48,7 +48,7 @@ flowchart LR
             Orchestrator["orchestrator agent<br/>(mock model)"]
             GenieAgent["genie-one-agent<br/>(mock model)"]
             Tool["askGenie tool"]
-            Client["GenieMcpSession<br/>MCP JSON-RPC client"]
+            Client["genie-mcp.ts<br/>@mastra/mcp MCPClient<br/>(Streamable HTTP)"]
             Auth["databricks-auth<br/>token cache"]
         end
     end
@@ -367,7 +367,7 @@ DatabricksPOC/
 │               ├── agents/         orchestrator-agent.ts, genie-one-agent.ts
 │               ├── models/         mock-model.ts (scripted, no LLM)
 │               ├── tools/          ask-genie.tool.ts
-│               └── genie/          databricks-auth.ts, genie-mcp-client.ts
+│               └── genie/          databricks-auth.ts, genie-mcp.ts, genie-types.ts
 ├── research/                       reference screenshots (statuses.png)
 ├── architecture.md                 full gc-bridge-ai architecture
 ├── proposal-poc.md                 this document

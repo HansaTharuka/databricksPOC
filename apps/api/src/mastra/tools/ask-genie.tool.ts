@@ -1,6 +1,7 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { cleanGenieText, GenieMcpSession, type GenieState } from '../genie/genie-mcp-client';
+import { callGenieTool, type ToolResult } from '../genie/genie-mcp';
+import { cleanGenieText, type GenieState } from '../genie/genie-types';
 
 /** Genie's conversation ID per chat thread, so follow-up questions keep their context (in memory). */
 const conversationsByThread = new Map<string, string>();
@@ -74,9 +75,8 @@ export const askGenieTool = createTool({
     steps.push({ label: 'Sending your question to Genie', kind: 'info', state: 'active' });
     await emit('in_progress');
 
-    const session = await GenieMcpSession.open();
     const previousConversation = threadId ? conversationsByThread.get(threadId) : undefined;
-    const ask = await session.callTool<GenieState>(
+    const ask = await callGenieTool<GenieState>(
       'genie_ask',
       { question, ...(previousConversation ? { conversation_id: previousConversation } : {}) },
       abortSignal,
@@ -90,15 +90,15 @@ export const askGenieTool = createTool({
     await new Promise((r) => setTimeout(r, 1500));
     while (state.status === 'in_progress') {
       if (abortSignal?.aborted || Date.now() - started > timeoutMs) {
-        await session.callTool('genie_cancel_response', { conversation_id: state.conversation_id }).catch(() => undefined);
+        await callGenieTool('genie_cancel_response', { conversation_id: state.conversation_id }).catch(() => undefined);
         steps.push({ label: abortSignal?.aborted ? 'Cancelled' : 'Timed out waiting for Genie', kind: 'info', state: 'done' });
         await emit('failed');
         return { answer: 'Genie did not finish in time. Please try again.', status: 'failed' as const };
       }
 
-      let poll: Awaited<ReturnType<typeof session.callTool<GenieState>>>;
+      let poll: ToolResult<GenieState>;
       try {
-        poll = await session.callTool<GenieState>(
+        poll = await callGenieTool<GenieState>(
           'genie_poll_response',
           { conversation_id: state.conversation_id, response_id: state.response_id },
           abortSignal,

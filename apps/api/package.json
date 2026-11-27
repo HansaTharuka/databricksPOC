@@ -10,6 +10,7 @@
   "dependencies": {
     "@mastra/ai-sdk": "^1.12.1",
     "@mastra/core": "^1.86.0",
+    "@mastra/mcp": "^2.11.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
     "@nestjs/platform-express": "^11.2.12",
