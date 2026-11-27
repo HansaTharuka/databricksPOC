@@ -1,0 +1,13 @@
+{
+  "protocolVersion": "2025-06-18",
+  "capabilities": {
+    "tools": {
+      "listChanged": true
+    }
+  },
+  "serverInfo": {
+    "name": "genie_chat",
+    "version": "1.0.0"
+  },
+  "instructions": "Answer natural-language data questions over the user's Databricks workspace. Best for any question about enterprise data, tables, SQL, or dashboards."
+}

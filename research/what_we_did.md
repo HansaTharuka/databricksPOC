@@ -440,3 +440,41 @@ Mastra agent ──► askGenie tool (polling, status panel, cleanGenieText)
 **Still to watch**
 - Whether Genie keeps a long-lived MCP session healthy under concurrent questions. If not, create one client per question.
 - The "not found" retry relies on the error text. It worked in the follow-up test, but the SDK may word some transport errors differently.
+
+## 13. Mock Genie One MCP server
+
+**Date:** 2026-11-27
+
+**Why:** to test the app without Databricks: no credentials, no warehouse wake-up, no growth of `genie-poc-sp`'s Genie One memory, and repeatable answers.
+
+**Where:** `apps/genie-mock`, a third npm workspace. It is a small JSON-RPC server on `node:http` with no extra dependencies. `apps/genie-mock/README.md` has the details.
+
+**How the shapes were obtained.** Real Genie One MCP traffic was captured with the service principal and saved without the secret or token:
+- `initialize` and `tools/list` are served **verbatim** from `src/fixtures/` (tool descriptions, input schemas and output schemas included).
+- Poll texts, the completed text (SQL block, `Query returned N rows:`, `<!-- begin:query_... -->` markers, the tool-call IDs comment), `genie_get_query_result`, `genie_cancel_response` and the in-band error format were copied from the captures.
+- **New findings from the captures:**
+  - The real server answers with `application/json`, not SSE. Notifications get HTTP 204. Session IDs look like `app-0-<uuid>`.
+  - Fast direct-SQL answers can finish with **no** `progress_steps` at all; `query_items` appears only on the completed poll.
+  - Answers routed to a Genie Agent had `query_items: null`.
+  - `final_answer` can already be filled while the status is still `in_progress`.
+  - A bad `response_id` returns `isError: true` with "Could not resolve response_id ... to a turn", which differs from the "not found in conversation" text seen right after a follow-up `genie_ask`.
+  - `genie_ask` also has a streaming path when the client sends `_meta.progressToken`; `@mastra/mcp` does not send one, so the app uses polling. The mock implements polling only.
+
+**Switching the API to the mock** (environment variables only):
+
+| Mode | Settings | What runs |
+|---|---|---|
+| MCP only | `GENIE_MCP_URL=http://localhost:8090/mcp` | MCP calls go to the mock; Databricks OAuth is skipped (`GENIE_MCP_TOKEN` or a dummy bearer) |
+| Full flow | `DATABRICKS_HOST=http://localhost:8090` plus any client ID and secret | The normal token code calls the mock's `/oidc/v1/token`, then MCP at the real Databricks path |
+
+Code changes in the API: `databricksBaseUrl()` in `databricks-auth.ts` accepts a host with a scheme, and `genie-mcp.ts` honours `GENIE_MCP_URL`. Root scripts: `npm run mock:genie` and `npm run dev:mock` (mock, API pointed at it, UI).
+
+**Scenarios** (keywords; first match wins; `src/scenarios.ts`): failure, slow (240 s, beyond the 180 s API timeout), no data, bakery Genie Agent, zip-code Genie Agent, average fare and average distance (direct SQL), and a default `[MOCK]` answer.
+
+**Quirks reproduced:** LLM-only text, "not found" on the first poll of a follow-up, repeated progress steps, the `ai-gateway` scope rule (403), best-effort cancel (a running turn becomes `incomplete`).
+
+**Tested** (API on port 8081 so the running dev server was untouched, mock at time scale 0.5):
+- Mode 1: fare ($12.35, SQL steps and row count), follow-up on the same conversation (2.85 miles; the "not found" retry fired and recovered), bakery agent (citation tag removed by `cleanGenieText`), failure (`failed`), default answer.
+- Mode 2: the API fetched its token from the mock (`client=mock-client`, scope `ai-gateway genie`) and answered the zip-code question.
+- Direct calls: `ai-gateway:read` token gets 403; missing client credentials get 401 `Client authentication failed`; cancel then poll gives `incomplete`.
+- `npm run typecheck` passes for all three workspaces.

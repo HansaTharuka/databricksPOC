@@ -31,8 +31,16 @@ export function readDatabricksConfig(): DatabricksConfig {
   return config;
 }
 
+/**
+ * Base URL for a workspace host. A bare host gets https://; a value with a scheme is used as is,
+ * so DATABRICKS_HOST=http://localhost:8090 points the whole flow (token + MCP) at the mock server.
+ */
+export function databricksBaseUrl(host: string): string {
+  return host.includes('://') ? host.replace(/\/+$/, '') : `https://${host}`;
+}
+
 async function fetchToken(config: DatabricksConfig): Promise<string> {
-  const res = await fetch(`https://${config.host}/oidc/v1/token`, {
+  const res = await fetch(`${databricksBaseUrl(config.host)}/oidc/v1/token`, {
     method: 'POST',
     headers: {
       Authorization: 'Basic ' + Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64'),

@@ -127,6 +127,14 @@ Example questions:
 
 `research/test.md` has the tested list.
 
+### Without Databricks: mock Genie server
+
+```bash
+npm run dev:mock        # mock Genie on :8090, API pointed at it, UI
+```
+
+Or run `npm run mock:genie` and set `GENIE_MCP_URL=http://localhost:8090/mcp` in `.env`. See `apps/genie-mock/README.md` for the scenarios and the second option, which also fakes OAuth.
+
 ## Configuration
 
 Both apps read the `.env` file in the project root. `.env` is git-ignored; `.env.example` is the committed template.
@@ -138,12 +146,14 @@ Both apps read the `.env` file in the project root. `.env` is git-ignored; `.env
 | `MOCK_STREAM_DELAY_MS` | API | `30` | Delay between streamed words from the mock models |
 | `UI_PORT` | UI | `3000` | Vite port |
 | `VITE_API_BASE_URL` | UI | `http://localhost:8080` | API address used by the browser |
-| `DATABRICKS_HOST` | API | | Workspace host, without `https://` |
+| `DATABRICKS_HOST` | API | | Workspace host, without `https://`. A value with a scheme, such as `http://localhost:8090`, is used as is (mock server) |
 | `DATABRICKS_WORKSPACE_ID` | API | | The `o=` value of the workspace URL |
 | `DATABRICKS_CLIENT_ID` | API | | Service principal application ID |
 | `DATABRICKS_CLIENT_SECRET` | API | | Service principal OAuth secret. **Never commit.** |
 | `DATABRICKS_OAUTH_SCOPE` | API | `ai-gateway genie` | Scopes requested for the token |
 | `GENIE_POLL_TIMEOUT_MS` | API | `180000` | Maximum wait for a Genie answer |
+| `GENIE_MCP_URL` | API | | Optional. Sends MCP calls to this URL (such as the mock) and skips Databricks OAuth |
+| `GENIE_MCP_TOKEN` | API | `mock-token` | Bearer token sent when `GENIE_MCP_URL` is set |
 
 Only `VITE_*` variables reach the browser, so never give a secret that prefix. Restart `npm run dev` after changing `.env`.
 
@@ -175,18 +185,19 @@ apps/
 │               ├── chat-transport.ts    POST /chat, reads x-thread-id
 │               ├── GenieStatusPanel.tsx Genie-style live status timeline
 │               └── Markdown.tsx         answers with tables, SQL, links
-└── api/                            NestJS 11, :8080 (hosts Mastra)
-    └── src/
-        ├── main.ts                 Bootstrap, CORS, exposes x-thread-id
-        ├── app/
-        │   ├── chat/               ChatController (SSE), ChatService (threads, dispatch)
-        │   └── common/             StubAuthGuard (placeholder for Okta / UAM)
-        └── mastra/
-            ├── index.ts            Mastra instance
-            ├── agents/             orchestrator-agent.ts, genie-one-agent.ts
-            ├── models/             mock-model.ts (scripted models, no LLM)
-            ├── tools/              ask-genie.tool.ts
-            └── genie/              databricks-auth.ts, genie-mcp.ts (@mastra/mcp MCPClient), genie-types.ts
+├── api/                            NestJS 11, :8080 (hosts Mastra)
+│   └── src/
+│       ├── main.ts                 Bootstrap, CORS, exposes x-thread-id
+│       ├── app/
+│       │   ├── chat/               ChatController (SSE), ChatService (threads, dispatch)
+│       │   └── common/             StubAuthGuard (placeholder for Okta / UAM)
+│       └── mastra/
+│           ├── index.ts            Mastra instance
+│           ├── agents/             orchestrator-agent.ts, genie-one-agent.ts
+│           ├── models/             mock-model.ts (scripted models, no LLM)
+│           ├── tools/              ask-genie.tool.ts
+│           └── genie/              databricks-auth.ts, genie-mcp.ts (@mastra/mcp MCPClient), genie-types.ts
+└── genie-mock/                     mock Genie One MCP server, :8090 (see its README)
 research/                           proposal, findings, test results, screenshots
 ```
 

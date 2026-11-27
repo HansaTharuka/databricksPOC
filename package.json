@@ -3,11 +3,14 @@
   "private": true,
   "workspaces": [
     "apps/api",
-    "apps/ui"
+    "apps/ui",
+    "apps/genie-mock"
   ],
   "scripts": {
     "dev": "concurrently -n api,ui -c blue,green \"npm run dev -w apps/api\" \"npm run dev -w apps/ui\"",
-    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/ui"
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/ui && npm run typecheck -w apps/genie-mock",
+    "mock:genie": "npm run start -w apps/genie-mock",
+    "dev:mock": "concurrently -n mock,api,ui -c magenta,blue,green \"npm run dev -w apps/genie-mock\" \"GENIE_MCP_URL=http://localhost:8090/mcp npm run dev -w apps/api\" \"npm run dev -w apps/ui\""
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

@@ -1,10 +1,13 @@
 import { getMcpCallToolContent, MCPClient } from '@mastra/mcp';
-import { getDatabricksToken, readDatabricksConfig } from './databricks-auth';
+import { databricksBaseUrl, getDatabricksToken, readDatabricksConfig } from './databricks-auth';
 
 /**
  * Genie One MCP connection through @mastra/mcp (Streamable HTTP transport).
  * The client is created on first use and reused. Every HTTP request gets a fresh
  * M2M token from the cached provider, so token expiry is handled per request.
+ *
+ * GENIE_MCP_URL (optional) sends MCP calls to another server, such as apps/genie-mock,
+ * and skips the Databricks token request. Its bearer token is GENIE_MCP_TOKEN, or a dummy value.
  */
 
 export interface ToolResult<T> {
@@ -17,18 +20,29 @@ let toolsPromise: Promise<Record<string, any>> | null = null;
 
 function getClient(): MCPClient {
   if (client) return client;
-  const config = readDatabricksConfig();
+  const override = process.env.GENIE_MCP_URL;
+  let url: URL;
+  let getToken: () => Promise<string>;
+  if (override) {
+    url = new URL(override);
+    getToken = async () => process.env.GENIE_MCP_TOKEN || 'mock-token';
+    console.warn(`[genie-mcp] GENIE_MCP_URL is set: using ${url.origin}${url.pathname} without Databricks OAuth`);
+  } else {
+    const config = readDatabricksConfig();
+    url = new URL(`${databricksBaseUrl(config.host)}/ai-gateway/mcp-services/system.ai.genie_one_mcp?o=${config.workspaceId}`);
+    getToken = () => getDatabricksToken(config);
+  }
   client = new MCPClient({
     id: 'genie-one',
     // Nest owns shutdown; do not let the MCP client install its own signal handlers.
     registerProcessHooks: false,
     servers: {
       genie: {
-        url: new URL(`https://${config.host}/ai-gateway/mcp-services/system.ai.genie_one_mcp?o=${config.workspaceId}`),
-        allowedHosts: [config.host],
+        url,
+        allowedHosts: [url.host],
         fetch: async (url, init) => {
           const headers = new Headers(init?.headers);
-          headers.set('Authorization', `Bearer ${await getDatabricksToken(config)}`);
+          headers.set('Authorization', `Bearer ${await getToken()}`);
           return fetch(url, { ...init, headers });
         },
       },
