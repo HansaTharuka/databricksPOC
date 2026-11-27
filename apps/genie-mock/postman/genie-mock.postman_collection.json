@@ -1,0 +1,1123 @@
+{
+  "info": {
+    "_postman_id": "371c7934-a16f-4ac2-b233-58c67b0ebcad",
+    "name": "Mock Genie One MCP",
+    "description": "Requests for apps/genie-mock (mock Databricks Genie One MCP server).\n\nStart the mock with `npm run mock:genie`, then run folder 1, or the whole collection in the Collection Runner. The poll requests repeat themselves in the Runner until Genie finishes; when sending by hand, click Send again.\n\nChange the `question` variable to pick a scenario: fare, distance, zip, bakery, travel, fail, slow, or anything else for the default answer.\n\nTo use the real Databricks server instead, set `baseUrl` to `https://<workspace-host>`, use path `/ai-gateway/mcp-services/system.ai.genie_one_mcp?o=<workspace-id>`, and get a real token first. Never save a real secret in this collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "token",
+      "value": "test"
+    },
+    {
+      "key": "clientId",
+      "value": "mock-client"
+    },
+    {
+      "key": "clientSecret",
+      "value": "mock-secret"
+    },
+    {
+      "key": "question",
+      "value": "What is the average fare amount in samples.nyctaxi.trips?"
+    },
+    {
+      "key": "followUpQuestion",
+      "value": "What is the average trip distance for those same trips?"
+    },
+    {
+      "key": "session_id",
+      "value": ""
+    },
+    {
+      "key": "conversation_id",
+      "value": ""
+    },
+    {
+      "key": "response_id",
+      "value": ""
+    },
+    {
+      "key": "item_id",
+      "value": ""
+    },
+    {
+      "key": "poll_count",
+      "value": "0"
+    },
+    {
+      "key": "readonly_token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Ask and poll",
+      "item": [
+        {
+          "name": "Initialize",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": {},\n    \"clientInfo\": {\n      \"name\": \"postman\",\n      \"version\": \"1.0.0\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "MCP handshake. Saves the mcp-session-id header; the other requests send it back."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('server is genie_chat', () => pm.expect(r.result.serverInfo.name).to.eql('genie_chat'));",
+                  "pm.collectionVariables.set('session_id', pm.response.headers.get('mcp-session-id') || '');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Initialized notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"notifications/initialized\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "Notifications have no id and get an empty 204 response, as on the real server."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "List tools",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const names = pm.response.json().result.tools.map((t) => t.name);",
+                  "pm.test('four Genie tools', () => pm.expect(names).to.have.members(['genie_ask', 'genie_poll_response', 'genie_get_query_result', 'genie_cancel_response']));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_ask",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_ask\",\n    \"arguments\": {\n      \"question\": \"{{question}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "Starts a Genie turn. Saves conversation_id and response_id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "",
+                  "const s = r.result.structuredContent;",
+                  "pm.test('status is in_progress', () => pm.expect(s.status).to.eql('in_progress'));",
+                  "pm.collectionVariables.set('conversation_id', s.conversation_id);",
+                  "pm.collectionVariables.set('response_id', s.response_id);",
+                  "pm.collectionVariables.unset('item_id');",
+                  "pm.collectionVariables.set('poll_count', 0);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_poll_response",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_poll_response\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\",\n      \"response_id\": \"{{response_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "Repeats in the Collection Runner until the status is completed, failed or incomplete. Saves item_id when a query ran."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// In the Collection Runner this request repeats itself until Genie finishes (up to 120 polls).",
+                  "// When sending by hand, click Send again until status is no longer in_progress.",
+                  "const r = pm.response.json();",
+                  "const res = r.result;",
+                  "const count = Number(pm.collectionVariables.get('poll_count') || 0) + 1;",
+                  "pm.collectionVariables.set('poll_count', count);",
+                  "const again = () => { if (count < 120) { pm.execution.setNextRequest(pm.info.requestName); setTimeout(() => {}, 1500); } };",
+                  "",
+                  "if (res.isError) {",
+                  "  const text = res.content[0].text;",
+                  "  console.log(text);",
+                  "  // Expected quirk: the first poll of a follow-up answers \"not found\". Poll again.",
+                  "  pm.test('only the expected \"not found\" error', () => pm.expect(text).to.match(/not found/i));",
+                  "  again();",
+                  "  return;",
+                  "}",
+                  "const s = res.structuredContent;",
+                  "pm.test(`poll ${count}: status ${s.status}`, () => pm.expect(['in_progress', 'completed', 'failed', 'incomplete']).to.include(s.status));",
+                  "if (s.progress_steps) console.log('progress_steps', s.progress_steps);",
+                  "if (s.status === 'in_progress') {",
+                  "  again();",
+                  "} else {",
+                  "  console.log('final_answer', s.final_answer);",
+                  "  pm.test('has deep_link', () => pm.expect(s.deep_link).to.be.a('string'));",
+                  "  if (s.query_items && s.query_items.length) pm.collectionVariables.set('item_id', s.query_items[0].item_id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_get_query_result",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_get_query_result\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\",\n      \"response_id\": \"{{response_id}}\",\n      \"item_id\": \"{{item_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "Columns and rows of the query. Skipped when the answer had no query (Genie Agent answers)."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Only direct-SQL answers have a query item (for example the \"fare\" or default scenarios).",
+                  "if (!pm.collectionVariables.get('item_id')) {",
+                  "  console.log('No item_id from the last completed poll; skipping.');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "",
+                  "const s = r.result.structuredContent;",
+                  "pm.test('rows ready', () => { pm.expect(s.ready).to.be.true; pm.expect(s.statement_state).to.eql('SUCCEEDED'); });",
+                  "console.log(s.columns, s.rows);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Follow-up in the same conversation",
+      "item": [
+        {
+          "name": "genie_ask (follow-up)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_ask\",\n    \"arguments\": {\n      \"question\": \"{{followUpQuestion}}\",\n      \"conversation_id\": \"{{conversation_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "Run folder 1 first. Reuses conversation_id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "",
+                  "const s = r.result.structuredContent;",
+                  "pm.test('same conversation', () => pm.expect(s.conversation_id).to.eql(pm.collectionVariables.get('conversation_id')));",
+                  "pm.collectionVariables.set('response_id', s.response_id);",
+                  "pm.collectionVariables.unset('item_id');",
+                  "pm.collectionVariables.set('poll_count', 0);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_poll_response (follow-up)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_poll_response\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\",\n      \"response_id\": \"{{response_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "The first poll answers 'response_id ... not found' on purpose (real Genie quirk); the next poll works."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// In the Collection Runner this request repeats itself until Genie finishes (up to 120 polls).",
+                  "// When sending by hand, click Send again until status is no longer in_progress.",
+                  "const r = pm.response.json();",
+                  "const res = r.result;",
+                  "const count = Number(pm.collectionVariables.get('poll_count') || 0) + 1;",
+                  "pm.collectionVariables.set('poll_count', count);",
+                  "const again = () => { if (count < 120) { pm.execution.setNextRequest(pm.info.requestName); setTimeout(() => {}, 1500); } };",
+                  "",
+                  "if (res.isError) {",
+                  "  const text = res.content[0].text;",
+                  "  console.log(text);",
+                  "  // Expected quirk: the first poll of a follow-up answers \"not found\". Poll again.",
+                  "  pm.test('only the expected \"not found\" error', () => pm.expect(text).to.match(/not found/i));",
+                  "  again();",
+                  "  return;",
+                  "}",
+                  "const s = res.structuredContent;",
+                  "pm.test(`poll ${count}: status ${s.status}`, () => pm.expect(['in_progress', 'completed', 'failed', 'incomplete']).to.include(s.status));",
+                  "if (s.progress_steps) console.log('progress_steps', s.progress_steps);",
+                  "if (s.status === 'in_progress') {",
+                  "  again();",
+                  "} else {",
+                  "  console.log('final_answer', s.final_answer);",
+                  "  pm.test('has deep_link', () => pm.expect(s.deep_link).to.be.a('string'));",
+                  "  if (s.query_items && s.query_items.length) pm.collectionVariables.set('item_id', s.query_items[0].item_id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Cancel",
+      "item": [
+        {
+          "name": "genie_ask (slow)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_ask\",\n    \"arguments\": {\n      \"question\": \"slow query please\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "The slow scenario runs for 240 s, so there is time to cancel."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "",
+                  "const s = r.result.structuredContent;",
+                  "pm.test('status is in_progress', () => pm.expect(s.status).to.eql('in_progress'));",
+                  "pm.collectionVariables.set('conversation_id', s.conversation_id);",
+                  "pm.collectionVariables.set('response_id', s.response_id);",
+                  "pm.collectionVariables.unset('item_id');",
+                  "pm.collectionVariables.set('poll_count', 0);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_cancel_response",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_cancel_response\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "pm.test('cancellation_requested', () => pm.expect(r.result.structuredContent.status).to.eql('cancellation_requested'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "genie_poll_response (after cancel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_poll_response\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\",\n      \"response_id\": \"{{response_id}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('JSON-RPC result, no error', () => { pm.expect(r.error).to.be.undefined; pm.expect(r.result.isError).to.be.false; });",
+                  "pm.test('incomplete', () => pm.expect(r.result.structuredContent.status).to.eql('incomplete'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. OAuth (full flow)",
+      "item": [
+        {
+          "name": "Get token (ai-gateway genie)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{clientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{clientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials"
+                },
+                {
+                  "key": "scope",
+                  "value": "ai-gateway genie"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/oidc/v1/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "oidc",
+                "v1",
+                "token"
+              ]
+            },
+            "description": "Client credentials with Basic auth, as the API does. Saves the token into `token`, which the MCP requests use."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has access_token', () => pm.expect(body.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('token', body.access_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get token (read-only scopes)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{clientId}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{clientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials"
+                },
+                {
+                  "key": "scope",
+                  "value": "ai-gateway:read genie:read"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/oidc/v1/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "oidc",
+                "v1",
+                "token"
+              ]
+            },
+            "description": "Read-only scopes: the token is issued, but MCP refuses it."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has access_token', () => pm.expect(body.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('readonly_token', body.access_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "List tools with read-only token (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{readonly_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('scope message', () => pm.expect(pm.response.json().message).to.eql('Invalid scope, required scopes: ai-gateway'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get token without credentials (401)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/oidc/v1/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "oidc",
+                "v1",
+                "token"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Client authentication failed', () => pm.expect(pm.response.json().error_description).to.eql('Client authentication failed'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Errors",
+      "item": [
+        {
+          "name": "Poll with unknown response_id",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_poll_response\",\n    \"arguments\": {\n      \"conversation_id\": \"{{conversation_id}}\",\n      \"response_id\": \"does-not-exist\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json().result;",
+                  "pm.test('isError true', () => pm.expect(res.isError).to.be.true);",
+                  "pm.test('Could not resolve', () => pm.expect(res.content[0].text).to.include('Could not resolve response_id'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown tool",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"genie_nope\",\n    \"arguments\": {}\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('JSON-RPC -32602', () => pm.expect(pm.response.json().error.code).to.eql(-32602));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "No bearer token (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "mcp-session-id",
+                "value": "{{session_id}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

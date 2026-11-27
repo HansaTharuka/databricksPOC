@@ -34,6 +34,20 @@ DATABRICKS_CLIENT_SECRET=mock-secret       # any value, unless MOCK_GENIE_CLIENT
 Remove `GENIE_MCP_URL` (and restore `DATABRICKS_HOST`) to go back to real Databricks. Restart the API after changing `.env`.
 A variable set on the command line wins over `.env`, for example `GENIE_MCP_URL=http://localhost:8090/mcp npm run dev -w apps/api`.
 
+## Postman
+
+Import `postman/genie-mock.postman_collection.json`. Its folders:
+
+1. **Ask and poll:** initialize, list tools, `genie_ask`, `genie_poll_response`, `genie_get_query_result`
+2. **Follow-up in the same conversation:** shows the "not found" first poll
+3. **Cancel:** slow question, cancel, poll gives `incomplete`
+4. **OAuth (full flow):** token, read-only scope (403), no credentials (401)
+5. **Errors:** unknown `response_id`, unknown tool, no bearer token
+
+- **Variables:** `conversation_id`, `response_id`, `item_id` and `session_id` are saved by test scripts. Change `question` to pick a scenario.
+- **Collection Runner:** the poll requests repeat themselves until Genie finishes.
+- **By hand:** click Send on the poll request until `status` is no longer `in_progress`.
+
 ## Endpoints
 
 | Method and path | Purpose |
