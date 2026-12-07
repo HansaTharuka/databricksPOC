@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { store, useAppDispatch, useAppSelector } from '../../store';
 import { threadIdReceived } from '../../store/chat-slice';
 import { createChatTransport } from './chat-transport';
+import { GenieAppView, type GenieViewData } from './GenieAppView';
 import { GenieResultTable } from './GenieResultTable';
 import { GenieStatusPanel, type GenieStatusData } from './GenieStatusPanel';
 import { Markdown } from './Markdown';
@@ -23,6 +24,12 @@ function genieStatus(message: UIMessage): GenieStatusData | undefined {
   return parts.at(-1)?.data;
 }
 
+/** Genie's MCP Apps view for this message, when the server offered one. */
+function genieView(message: UIMessage): GenieViewData | undefined {
+  const parts = message.parts.filter((part) => part.type === 'data-genie-view') as Array<{ data: GenieViewData }>;
+  return parts.at(-1)?.data;
+}
+
 /** Names of sub-agents the orchestrator delegated to in this message. */
 function delegatedAgents(message: UIMessage): string[] {
   return message.parts
@@ -34,6 +41,8 @@ export function ChatScreen({ chatId }: { chatId: string }) {
   const dispatch = useAppDispatch();
   const apiBaseUrl = useAppSelector((s) => s.chat.apiBaseUrl);
   const [input, setInput] = useState('');
+  // Messages whose Genie view failed to load; they show our own answer and tables instead.
+  const [failedViews, setFailedViews] = useState<Set<string>>(() => new Set());
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const transport = useMemo(
@@ -89,6 +98,15 @@ export function ChatScreen({ chatId }: { chatId: string }) {
                   }
                 : latest;
             const text = messageText(m);
+            const view = isUser ? undefined : genieView(m);
+            // Genie's view draws the answer, charts and tables itself, so while it is shown our own
+            // answer text and tables would only repeat it. They come back if it fails. Our status panel
+            // stays above the view, collapsed, so the steps Genie took remain one click away.
+            const showView = !!view && !failedViews.has(m.id);
+            // While Genie's view is on its way, show progress only: tables shown now would vanish
+            // when the view arrives. They still show if the view fails or never comes (cancel, error).
+            const awaitingView =
+              !view && !failedViews.has(m.id) && !!status?.viewPending && (status.status === 'in_progress' || status.status === 'completed' || status.status === 'incomplete');
             return (
               <Box key={m.id} sx={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }}>
                 <Paper
@@ -97,6 +115,8 @@ export function ChatScreen({ chatId }: { chatId: string }) {
                     px: 2,
                     py: 1.25,
                     maxWidth: isUser ? '75%' : '100%',
+                    // Genie's view fills its container, so the bubble must not shrink to the text.
+                    width: showView ? '100%' : undefined,
                     minWidth: 0,
                     bgcolor: isUser ? 'primary.main' : 'transparent',
                     color: isUser ? 'primary.contrastText' : 'text.primary',
@@ -110,7 +130,7 @@ export function ChatScreen({ chatId }: { chatId: string }) {
                     </Stack>
                   )}
                   {status && <GenieStatusPanel data={status} />}
-                  {isUser ? (
+                  {showView ? null : isUser ? (
                     <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
                       {text}
                     </Typography>
@@ -119,9 +139,16 @@ export function ChatScreen({ chatId }: { chatId: string }) {
                   ) : (
                     !status && <Typography color="text.secondary">…</Typography>
                   )}
-                  {status?.results?.map((r) => (
-                    <GenieResultTable key={r.itemId} result={r} deepLink={status.deepLink} />
-                  ))}
+                  {view && showView ? (
+                    <GenieAppView
+                      view={view}
+                      apiBaseUrl={apiBaseUrl}
+                      onFollowUp={(t) => !busy && sendMessage({ text: t })}
+                      onUnavailable={() => setFailedViews((prev) => new Set(prev).add(m.id))}
+                    />
+                  ) : (
+                    !awaitingView && status?.results?.map((r) => <GenieResultTable key={r.itemId} result={r} deepLink={status.deepLink} />)
+                  )}
                 </Paper>
               </Box>
             );

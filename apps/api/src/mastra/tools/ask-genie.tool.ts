@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { callGenieTool, type ToolResult } from '../genie/genie-mcp';
+import { callGenieTool, callGenieToolRaw, getGenieToolViewUri, MCP_APP_ENABLED, type CallToolResultEnvelope, type ToolResult } from '../genie/genie-mcp';
 import {
   cleanGenieText,
   type GenieCancelResult,
@@ -46,6 +46,22 @@ export interface GenieStatusData {
   results: GenieResultTable[];
   deepLink?: string;
   elapsedMs: number;
+  /**
+   * True when Genie's own view will replace this panel once the answer is ready. The UI then shows
+   * only progress here, not result tables, so nothing appears that the view would take away again.
+   */
+  viewPending?: boolean;
+}
+
+/**
+ * Shape of the `data-genie-view` part: everything the UI needs to show Genie's own MCP Apps
+ * view for this question (the view then polls Genie itself through /genie/app).
+ */
+export interface GenieViewData {
+  toolName: string;
+  resourceUri: string;
+  toolInput: Record<string, unknown>;
+  toolResult: CallToolResultEnvelope;
 }
 
 /** Turns a raw Genie progress step into a short label plus optional detail. */
@@ -89,6 +105,75 @@ function displayValue(value: unknown): string | null {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+/** One entry of `items_json` in a view_poll_response result: Genie's own activity log. */
+interface GenieViewItem {
+  id?: string;
+  type?: string;
+  name?: string;
+  arguments?: string;
+  content?: Array<{ type?: string; text?: string }>;
+  metadata?: { ui_type?: string; name?: string };
+}
+
+/** The parts of a view_poll_response result this tool reads. */
+interface GenieViewPoll {
+  status?: GenieState['status'];
+  deep_link?: string | null;
+  resumed_by_response_id?: string | null;
+  items: GenieViewItem[];
+}
+
+/** view_poll_response returns its state as JSON text, with each item possibly JSON-encoded again. */
+function parseViewPoll(result: CallToolResultEnvelope): GenieViewPoll {
+  const text = result.content.find((c) => c.type === 'text')?.text;
+  const raw = (result.structuredContent ?? (text ? JSON.parse(text) : {})) as Record<string, unknown>;
+  let items = raw.items_json as unknown;
+  if (typeof items === 'string') items = JSON.parse(items);
+  const list = (Array.isArray(items) ? items : []).map((i) => (typeof i === 'string' ? JSON.parse(i) : i)) as GenieViewItem[];
+  return {
+    status: raw.status as GenieViewPoll['status'],
+    deep_link: raw.deep_link as string | null | undefined,
+    resumed_by_response_id: raw.resumed_by_response_id as string | null | undefined,
+    items: list,
+  };
+}
+
+/** First sentence of a thought, so a long one still fits on one line; the rest goes in the detail. */
+function shortLabel(text: string, max = 120): { label: string; detail?: string } {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const sentence = clean.match(/^.+?[.!?](\s|$)/)?.[0].trim() ?? clean;
+  const label = sentence.length > max ? `${sentence.slice(0, max - 1)}…` : sentence;
+  return label === clean ? { label } : { label, detail: clean };
+}
+
+/** Turns one of Genie's activity items into a progress step, or undefined for items not worth showing. */
+function viewItemStep(item: GenieViewItem): Omit<GenieStatusStep, 'state'> | undefined {
+  const uiType = item.metadata?.ui_type;
+  if (item.type === 'message') {
+    if (uiType === 'FINAL_RESPONSE') return { label: 'Writing the answer', kind: 'info' };
+    const text = (item.content ?? []).filter((c) => c.type === 'output_text').map((c) => c.text ?? '').join(' ').trim();
+    return text ? { ...shortLabel(text), kind: 'info' } : undefined;
+  }
+  if (item.type !== 'function_call') return undefined; // outputs only repeat their call
+  switch (uiType) {
+    case 'TOOL_UI_TYPE_EPISODIC_MEMORY':
+      return { label: 'Checking earlier conversations', kind: 'info' };
+    case 'GET_ASSET':
+      return { label: `Reading ${item.metadata?.name ?? 'a data asset'}`, kind: 'info' };
+    case 'ASK_GENIE_SPACE': {
+      let question: string | undefined;
+      try {
+        question = JSON.parse(item.arguments ?? '{}').question;
+      } catch {
+        /* arguments are optional detail */
+      }
+      return { label: 'Asking a Genie space', detail: question, kind: 'sql' };
+    }
+    default:
+      return item.name ? { label: `Running ${item.name.replace(/_/g, ' ')}`, kind: 'info' } : undefined;
+  }
+}
+
 export const askGenieTool = createTool({
   id: 'askGenie',
   description: 'Ask Databricks Genie a natural-language question about workspace data and wait for the answer.',
@@ -107,6 +192,10 @@ export const askGenieTool = createTool({
     const timeoutMs = Number(process.env.GENIE_POLL_TIMEOUT_MS ?? 180000);
     const started = Date.now();
     const statusId = `genie-${started}`;
+
+    // view_ask asks the same Genie as genie_ask and also gives the UI Genie's own view (charts).
+    // It only exists when the server offers MCP Apps; otherwise fall back to genie_ask.
+    const viewUri = MCP_APP_ENABLED ? await getGenieToolViewUri('view_ask').catch(() => undefined) : undefined;
 
     const steps: GenieStatusStep[] = [];
     const queries = new Map<string, GenieQueryItem>();
@@ -127,6 +216,7 @@ export const askGenieTool = createTool({
         results: [...queries.keys()].map((id) => results.get(id)).filter((r): r is GenieResultTable => Boolean(r)),
         deepLink,
         elapsedMs: Date.now() - started,
+        viewPending: Boolean(viewUri),
       };
       // Same id on every write, so the UI replaces the panel instead of adding a new one.
       // Writing can fail once the browser has gone away; that must not hide the real outcome.
@@ -137,11 +227,39 @@ export const askGenieTool = createTool({
     await emit('in_progress');
 
     const previousConversation = threadId ? conversationsByThread.get(threadId) : undefined;
-    const ask = await callGenieTool<GenieState>(
-      'genie_ask',
-      { question, ...(previousConversation ? { conversation_id: previousConversation } : {}) },
-      abortSignal,
-    );
+    const askArgs = { question, ...(previousConversation ? { conversation_id: previousConversation } : {}) };
+    const askTool = viewUri ? 'view_ask' : 'genie_ask';
+    const askResult = await callGenieToolRaw(askTool, askArgs, abortSignal);
+    const ask: ToolResult<GenieState> = {
+      structured: (askResult.structuredContent ?? {}) as unknown as GenieState,
+      text: askResult.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n'),
+    };
+    /**
+     * Sends Genie's view to the UI. It is sent only once this tool has finished polling, with the
+     * final result, so the view has nothing left to poll: before, the view and this loop polled
+     * Genie at the same time, which doubled the load and slowed both down.
+     */
+    const emitView = async (toolResult: CallToolResultEnvelope) => {
+      if (!viewUri) return;
+      const view: GenieViewData = { toolName: askTool, resourceUri: viewUri, toolInput: askArgs, toolResult };
+      await writer?.custom({ type: 'data-genie-view', id: `genie-view-${started}`, data: view } as any).catch(() => undefined);
+    };
+    /** The final result in the view's own shape (view_poll_response); falls back to the view_ask result. */
+    let lastViewResult: CallToolResultEnvelope | undefined;
+    const finalViewResult = async (): Promise<CallToolResultEnvelope> => {
+      if (lastViewResult) return lastViewResult;
+      try {
+        return await callGenieToolRaw(
+          'view_poll_response',
+          { conversation_id: state.conversation_id, response_id: state.response_id },
+          abortSignal,
+          { appOnly: true },
+        );
+      } catch (error) {
+        console.warn(`[askGenie] final view_poll_response failed, the view will poll itself: ${String(error).slice(0, 200)}`);
+        return askResult;
+      }
+    };
     let state: GenieState = ask.structured;
     if (threadId) conversationsByThread.set(threadId, state.conversation_id);
     deepLink = state.deep_link ?? undefined;
@@ -194,6 +312,43 @@ export const askGenieTool = createTool({
       return { answer, status, deepLink };
     };
 
+    const pollGenie = () =>
+      callGenieTool<GenieState>('genie_poll_response', { conversation_id: state.conversation_id, response_id: state.response_id }, abortSignal);
+
+    /**
+     * Polls with view_poll_response, the view's own poll. genie_poll_response reports no progress
+     * steps until Genie runs its first query (often 20 s or more); this one lists Genie's activity
+     * as it happens: memory lookups, tables read, its reasoning and Genie space calls. It also
+     * answers at once instead of waiting about 3 s. Once the turn ends (or needs approval),
+     * genie_poll_response is called once for the final answer and the query items.
+     */
+    const seenViewItems = new Set<string>();
+    const pollWithView = async (): Promise<ToolResult<GenieState>> => {
+      const result = await callGenieToolRaw(
+        'view_poll_response',
+        { conversation_id: state.conversation_id, response_id: state.response_id },
+        abortSignal,
+        { appOnly: true },
+      );
+      const view = parseViewPoll(result);
+      view.items.forEach((item, i) => {
+        const key = item.id ?? `${i}`;
+        if (seenViewItems.has(key)) return;
+        seenViewItems.add(key);
+        const step = viewItemStep(item);
+        if (step && step.label !== steps.at(-1)?.label) steps.push({ ...step, state: 'done' });
+      });
+      const status = view.status ?? 'unknown';
+      if (status === 'in_progress' || status === 'unknown') {
+        const structured = { ...state, status, deep_link: view.deep_link ?? state.deep_link } as GenieState;
+        return { structured, text: finalText };
+      }
+      if (status !== 'pending_approval') lastViewResult = result;
+      const final = await pollGenie();
+      // Genie's progress steps were already shown from the view's items; do not add them again.
+      return { ...final, structured: { ...final.structured, progress_steps: null } };
+    };
+
     let finalText = ask.text;
     try {
       let notFoundRetries = 0;
@@ -208,11 +363,7 @@ export const askGenieTool = createTool({
         const pollStarted = Date.now();
         let poll: ToolResult<GenieState>;
         try {
-          poll = await callGenieTool<GenieState>(
-            'genie_poll_response',
-            { conversation_id: state.conversation_id, response_id: state.response_id },
-            abortSignal,
-          );
+          poll = viewUri ? await pollWithView() : await pollGenie();
         } catch (error) {
           // Right after genie_ask (especially a follow-up), Genie may not have registered the
           // response yet and answers "response_id ... not found". Wait and poll again.
@@ -241,7 +392,9 @@ export const askGenieTool = createTool({
             state = { ...state, response_id: state.resumed_by_response_id, status: 'in_progress', resumed_by_response_id: null };
             continue;
           }
-          // Approvals happen in the Databricks UI; this chat cannot answer them.
+          // Approvals happen in the Databricks UI; this chat cannot answer them. Genie's view can,
+          // so hand it the turn and let it poll from here.
+          await emitView(askResult);
           steps.push({ label: 'Genie needs your approval in Databricks to continue', kind: 'info', state: 'done' });
           await emit('pending_approval');
           const link = deepLink ? `\n\n[Approve in Databricks](${deepLink})` : '';
@@ -265,6 +418,7 @@ export const askGenieTool = createTool({
     }
 
     const status = state.status as 'completed' | 'incomplete' | 'failed';
+    if (viewUri) await emitView(await finalViewResult());
     await emit(status);
 
     // Prefer Genie's own answer (the SQL and result tables are shown in the UI); fall back to the full text.

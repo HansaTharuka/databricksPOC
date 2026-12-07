@@ -82,3 +82,12 @@ Use a new chat for each scenario, except the follow-up.
 - **Have a backup:** keep screenshots ready in case the Databricks connection slows down, as it did earlier today.
 
 Raw logs (temporary): `C:\Users\Hansa\AppData\Local\Temp\claude\bb3f2f38dc80e1ff\e37016da-c7e1-4c9e-b129-569fd6ad7ea9\scratchpad\demo`
+
+
+sample questions to see MCPUI
+
+What is the average fare in samples.nyctaxi.trips?
+
+Using SQL directly on samples.tpch.orders, show a line chart of total order price per month in 1995
+
+Using SQL directly on samples.nyctaxi.trips, show a scatter chart of trip_distance vs fare_amount for 300 sample trips

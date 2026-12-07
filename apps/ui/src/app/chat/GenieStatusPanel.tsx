@@ -35,6 +35,8 @@ export interface GenieStatusData {
   results: GenieResultTable[];
   deepLink?: string;
   elapsedMs: number;
+  /** Genie's own view will replace this panel when the answer is ready; show progress only. */
+  viewPending?: boolean;
 }
 
 const pulse = keyframes`
@@ -114,6 +116,7 @@ export function GenieStatusPanel({ data }: { data: GenieStatusData }) {
         </Typography>
         <Typography variant="caption" color="text.disabled">
           {(data.elapsedMs / 1000).toFixed(0)}s
+          {!working && data.steps.length > 0 && ` · ${data.steps.length} step${data.steps.length === 1 ? '' : 's'}`}
         </Typography>
         <ChevronRightIcon
           sx={{ fontSize: 18, color: 'text.secondary', transition: 'transform 150ms', transform: expanded ? 'rotate(90deg)' : 'none' }}
