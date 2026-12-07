@@ -173,11 +173,11 @@ Only `VITE_*` variables reach the browser, so never give a secret that prefix. R
 Genie One MCP ships an interactive view (`ui://genie/mcp-app.html`) that draws its answer, tables and charts. The chat hosts it with `@mcp-ui/client`'s `AppRenderer`:
 
 1. The API declares MCP Apps support in `initialize` (the `io.modelcontextprotocol/ui` extension). Without it Genie hides `view_ask` and the view tools.
-2. `askGenie` calls `view_ask` instead of `genie_ask` and streams a `data-genie-view` part (tool input, tool result, resource URI) to the UI.
+2. `askGenie` calls `view_ask` instead of `genie_ask`, polls `view_poll_response` and streams Genie's activity as progress steps. When the answer is ready it streams a `data-genie-view` part (tool input, final tool result, resource URI), so the view itself does not poll.
 3. `GenieAppView` loads the view's HTML through `POST /genie/app/resources/read` and renders it in a sandbox proxy served by `GET /genie/app/sandbox`, on the API origin, so it is a different origin from the chat.
 4. The view calls back through `POST /genie/app/tools/call`, which only forwards `view_poll_response`, `view_fetch_query_results`, `view_respond_approval` and `genie_get_query_result`.
 
-The sandbox's Content Security Policy comes from the resource's `_meta.ui.csp`. It also allows `'unsafe-eval'`, because Genie's chart renderer needs it. Charts appear only when Genie builds one (for example for SQL run directly on a table); answers from a Genie space can show "did not generate a valid visualization". Set `GENIE_MCP_APP=off` to go back to the plain flow.
+The sandbox's Content Security Policy comes from the resource's `_meta.ui.csp`. It also allows `'unsafe-eval'`, because Genie's chart renderer needs it. Charts appear only when Genie builds one (for example for SQL run directly on a table); answers from a Genie space can show "did not generate a valid visualization". Set `GENIE_MCP_APP=off` to go back to the plain flow. Diagrams of the full flow: [research/genie-mcp-app-view.md](research/genie-mcp-app-view.md).
 
 ## Databricks setup
 
