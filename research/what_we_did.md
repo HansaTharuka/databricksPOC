@@ -164,8 +164,8 @@ The module is small, but each part has a reason.
 - **Reset:** `.finally(() => inFlight = null)` clears the promise after success or failure, so the next call can try again.
 
 **4. How the MCP client uses it**
-- `GenieMcpSession` receives `getToken` as a **function**, not a fixed token string.
-- `post()` calls `await this.getToken()` before **every** HTTP request: initialize, ask, each poll and cancel.
+- The `@mastra/mcp` `MCPClient` in `genie/genie-mcp.ts` is given a custom `fetch`, not a fixed token string. (Before section 12, the home-grown `GenieMcpSession` took a `getToken` function instead.)
+- That `fetch` calls `await getDatabricksToken(config)` before **every** HTTP request: initialize, ask, each poll and cancel.
 - So a question that polls for up to 3 minutes (`GENIE_POLL_TIMEOUT_MS`) across the refresh point picks up the new token without any extra code.
 
 **Scopes compared**
@@ -184,7 +184,7 @@ The module is small, but each part has a reason.
 
 | Gap | Effect | Possible fix |
 |---|---|---|
-| No retry on HTTP 401 | If the secret is rotated or the token revoked early, the cached token keeps failing until it would have expired (up to about 55 minutes) | On a 401 in `post()`, clear the cache and retry once |
+| No retry on HTTP 401 | If the secret is rotated or the token revoked early, the cached token keeps failing until it would have expired (up to about 55 minutes) | On a 401 in the custom `fetch` in `genie-mcp.ts`, clear the cache and retry once |
 | No timeout on the token request | If Databricks hangs, as it did during testing, every waiting caller stalls on the same `inFlight` promise | `signal: AbortSignal.timeout(10_000)` on the token `fetch` |
 | One global cache | Fine for one service principal, but cannot hold per-user tokens | Key the cache by user when moving to on-behalf-of-user tokens |
 | Secret in an environment variable | Acceptable for a POC | Load it from a secret store (Vault, AWS Secrets Manager or Azure Key Vault) in production |
@@ -192,7 +192,7 @@ The module is small, but each part has a reason.
 **On-behalf-of-user tokens in more detail**
 - **Exchange:** the user's verified Okta JWT is exchanged at the same `/oidc/v1/token` endpoint using `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`. Databricks must first be configured with a federation policy that trusts Okta's issuer.
 - **Effect:** Genie then applies each user's own Unity Catalog permissions, and each user gets their own Genie One memory instead of sharing `genie-poc-sp`'s.
-- **Code impact:** small. `GenieMcpSession` already takes `getToken` as a function, so only the token provider changes, plus passing the user through the Mastra `RequestContext`.
+- **Code impact:** small. The custom `fetch` in `genie-mcp.ts` already receives the Mastra `RequestContext` as its third argument, so only the token provider changes, plus putting the user into that context.
 
 ## 5. Testing the connection
 
@@ -216,7 +216,7 @@ We dropped the planned "fake status steps" stage because the real connection and
 
 **API (`apps/api/src/mastra/`)**
 - **`genie/databricks-auth.ts`:** gets the service principal token, caches it, and refreshes it 5 minutes before expiry.
-- **`genie/genie-mcp-client.ts`:** a small MCP client (JSON-RPC over HTTP) plus the text clean-up. A home-grown client was chosen over a library to keep token refresh under our control.
+- **`genie/genie-mcp-client.ts`:** a small MCP client (JSON-RPC over HTTP) plus the text clean-up. A home-grown client was chosen over a library to keep token refresh under our control. **Replaced later by `@mastra/mcp`; see section 12.**
 - **`tools/askGenie`:**
   - Asks, polls every second, collects and cleans the steps, and turns `Running SQL:` into an "Executed SQL query" step with the SQL as detail.
   - After each poll, sends a `data-genie-status` update into the chat stream.
@@ -395,3 +395,86 @@ Genie One returns **no "agent used" field**. The test logs show a reliable clue 
 8. **Authentication:** an Okta guard, then on-behalf-of-user Databricks tokens.
 9. **Move into `gc-bridge-ai`:** chat screen into the `insights-ui` remote, agent code into `apps/api`.
 10. **Per-agent MCP (on hold):** revisit Genie Agent MCP only if exact routing becomes a must-have.
+
+## 12. Switching the MCP client to `@mastra/mcp`
+
+**Date:** 2026-11-27
+
+**Why:** the home-grown `GenieMcpSession` handled only `initialize` and `tools/call`, managed `mcp-session-id` by hand, and read only the last `data:` line of an SSE response. `@mastra/mcp` (version 2.11.0) wraps the official `@modelcontextprotocol/sdk`, which covers protocol negotiation, sessions, SSE parsing and reconnects. It also discovers the tools and their schemas through `tools/list`.
+
+**What changed (`apps/api/src/mastra/`)**
+
+| File | Change |
+|---|---|
+| `genie/genie-mcp-client.ts` | **Deleted.** `GenieMcpSession` is gone. |
+| `genie/genie-mcp.ts` | **New.** One shared `MCPClient` with server `genie` over Streamable HTTP. `callGenieTool(name, args, signal)` returns `{ structured, text }`, the same shape as before. |
+| `genie/genie-types.ts` | **New.** `GenieState`, `GenieStatus` and `cleanGenieText`, moved unchanged. |
+| `tools/ask-genie.tool.ts` | Calls `callGenieTool` instead of `session.callTool`. Polling, the "not found" retry, the status panel and the text clean-up are unchanged. |
+| `apps/api/package.json` | Adds `@mastra/mcp`. |
+| `genie/databricks-auth.ts` | No change. |
+
+**How it works**
+- **Auth:** a custom `fetch` on the server definition sets `Authorization: Bearer <token>` from `getDatabricksToken()` on every request, so the 1-hour token expiry is still handled.
+- **Host allowlist:** `allowedHosts` is set to the workspace host, so the client cannot be redirected elsewhere.
+- **Shutdown:** `registerProcessHooks: false`, so the MCP client does not install its own signal handlers; Nest owns shutdown.
+- **One connection:** the client is created on first use and reused, instead of a new MCP session per question. Tool discovery (`listToolsets()`) runs once and is retried if it fails.
+- **Results:** when Genie returns `structuredContent`, the Mastra tool returns it directly and keeps the `content` text blocks on a hidden channel, read with `getMcpCallToolContent()`. Server errors (`isError`) are thrown as a `MastraError` carrying the server's text.
+- **The agent still sees one tool:** `askGenie`. The raw Genie tools are not given to the LLM, because it would then have to drive the polling itself.
+
+**Diagram**
+```
+Mastra agent ──► askGenie tool (polling, status panel, cleanGenieText)
+                      │ callGenieTool(...)
+                      ▼
+                genie-mcp.ts ── MCPClient (@mastra/mcp ► @modelcontextprotocol/sdk)
+                      │ custom fetch adds Bearer token from databricks-auth.ts
+                      ▼
+          Databricks Genie One MCP (system.ai.genie_one_mcp)
+```
+
+**Tested**
+- `npm run typecheck -w apps/api` passes.
+- "What is the average trip distance in samples.nyctaxi.trips?" returned **2.85 miles** over 21,932 trips, with the status panel steps and the deep link.
+- A follow-up in the same chat, "What is the average fare for those same trips?", returned **$12.35** on the same Genie conversation.
+
+**Still to watch**
+- Whether Genie keeps a long-lived MCP session healthy under concurrent questions. If not, create one client per question.
+- The "not found" retry relies on the error text. It worked in the follow-up test, but the SDK may word some transport errors differently.
+
+## 13. Mock Genie One MCP server
+
+**Date:** 2026-11-27
+
+**Why:** to test the app without Databricks: no credentials, no warehouse wake-up, no growth of `genie-poc-sp`'s Genie One memory, and repeatable answers.
+
+**Where:** `apps/genie-mock`, a third npm workspace. It is a small JSON-RPC server on `node:http` with no extra dependencies. `apps/genie-mock/README.md` has the details.
+
+**How the shapes were obtained.** Real Genie One MCP traffic was captured with the service principal and saved without the secret or token:
+- `initialize` and `tools/list` are served **verbatim** from `src/fixtures/` (tool descriptions, input schemas and output schemas included).
+- Poll texts, the completed text (SQL block, `Query returned N rows:`, `<!-- begin:query_... -->` markers, the tool-call IDs comment), `genie_get_query_result`, `genie_cancel_response` and the in-band error format were copied from the captures.
+- **New findings from the captures:**
+  - The real server answers with `application/json`, not SSE. Notifications get HTTP 204. Session IDs look like `app-0-<uuid>`.
+  - Fast direct-SQL answers can finish with **no** `progress_steps` at all; `query_items` appears only on the completed poll.
+  - Answers routed to a Genie Agent had `query_items: null`.
+  - `final_answer` can already be filled while the status is still `in_progress`.
+  - A bad `response_id` returns `isError: true` with "Could not resolve response_id ... to a turn", which differs from the "not found in conversation" text seen right after a follow-up `genie_ask`.
+  - `genie_ask` also has a streaming path when the client sends `_meta.progressToken`; `@mastra/mcp` does not send one, so the app uses polling. The mock implements polling only.
+
+**Switching the API to the mock** (environment variables only):
+
+| Mode | Settings | What runs |
+|---|---|---|
+| MCP only | `GENIE_MCP_URL=http://localhost:8090/mcp` | MCP calls go to the mock; Databricks OAuth is skipped (`GENIE_MCP_TOKEN` or a dummy bearer) |
+| Full flow | `DATABRICKS_HOST=http://localhost:8090` plus any client ID and secret | The normal token code calls the mock's `/oidc/v1/token`, then MCP at the real Databricks path |
+
+Code changes in the API: `databricksBaseUrl()` in `databricks-auth.ts` accepts a host with a scheme, and `genie-mcp.ts` honours `GENIE_MCP_URL`. Root scripts: `npm run mock:genie` and `npm run dev:mock` (mock, API pointed at it, UI).
+
+**Scenarios** (keywords; first match wins; `src/scenarios.ts`): failure, slow (240 s, beyond the 180 s API timeout), no data, bakery Genie Agent, zip-code Genie Agent, average fare and average distance (direct SQL), and a default `[MOCK]` answer.
+
+**Quirks reproduced:** LLM-only text, "not found" on the first poll of a follow-up, repeated progress steps, the `ai-gateway` scope rule (403), best-effort cancel (a running turn becomes `incomplete`).
+
+**Tested** (API on port 8081 so the running dev server was untouched, mock at time scale 0.5):
+- Mode 1: fare ($12.35, SQL steps and row count), follow-up on the same conversation (2.85 miles; the "not found" retry fired and recovered), bakery agent (citation tag removed by `cleanGenieText`), failure (`failed`), default answer.
+- Mode 2: the API fetched its token from the mock (`client=mock-client`, scope `ai-gateway genie`) and answered the zip-code question.
+- Direct calls: `ai-gateway:read` token gets 403; missing client credentials get 401 `Client authentication failed`; cancel then poll gives `incomplete`.
+- `npm run typecheck` passes for all three workspaces.

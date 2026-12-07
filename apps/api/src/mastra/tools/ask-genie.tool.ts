@@ -1,6 +1,13 @@
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
-import { cleanGenieText, GenieMcpSession, type GenieQueryItem, type GenieState } from '../genie/genie-mcp-client';
+import { callGenieTool, type ToolResult } from '../genie/genie-mcp';
+import {
+  cleanGenieText,
+  type GenieCancelResult,
+  type GenieQueryItem,
+  type GenieQueryResult,
+  type GenieState,
+} from '../genie/genie-types';
 
 /** Genie's conversation ID per chat thread, so follow-up questions keep their context (in memory). */
 const conversationsByThread = new Map<string, string>();
@@ -129,9 +136,12 @@ export const askGenieTool = createTool({
     steps.push({ label: 'Sending your question to Genie', kind: 'info', state: 'active' });
     await emit('in_progress');
 
-    const session = await GenieMcpSession.open(abortSignal);
     const previousConversation = threadId ? conversationsByThread.get(threadId) : undefined;
-    const ask = await session.ask(question, previousConversation, abortSignal);
+    const ask = await callGenieTool<GenieState>(
+      'genie_ask',
+      { question, ...(previousConversation ? { conversation_id: previousConversation } : {}) },
+      abortSignal,
+    );
     let state: GenieState = ask.structured;
     if (threadId) conversationsByThread.set(threadId, state.conversation_id);
     deepLink = state.deep_link ?? undefined;
@@ -145,8 +155,9 @@ export const askGenieTool = createTool({
       for (const [itemId, item] of queries) {
         if (results.has(itemId)) continue;
         try {
-          const { structured: r } = await session.getQueryResult(
-            { conversationId: state.conversation_id, responseId: state.response_id, itemId, limit: RESULT_ROW_LIMIT },
+          const { structured: r } = await callGenieTool<GenieQueryResult>(
+            'genie_get_query_result',
+            { conversation_id: state.conversation_id, response_id: state.response_id, item_id: itemId, limit: RESULT_ROW_LIMIT },
             abortSignal,
           );
           const settled = r.ready || TERMINAL_STATEMENT_STATES.has(r.statement_state);
@@ -172,8 +183,7 @@ export const askGenieTool = createTool({
 
     /** Asks Genie to stop the turn. Uses its own timeout because the request signal may already be aborted. */
     const cancelGenie = () =>
-      session
-        .cancel(state.conversation_id, AbortSignal.timeout(10_000))
+      callGenieTool<GenieCancelResult>('genie_cancel_response', { conversation_id: state.conversation_id }, AbortSignal.timeout(10_000))
         .then(() => console.log(`[askGenie] cancel requested for Genie conversation ${state.conversation_id}`))
         .catch((error) => console.warn(`[askGenie] cancel failed: ${String(error).slice(0, 200)}`));
 
@@ -196,9 +206,13 @@ export const askGenieTool = createTool({
         }
 
         const pollStarted = Date.now();
-        let poll: Awaited<ReturnType<typeof session.poll>>;
+        let poll: ToolResult<GenieState>;
         try {
-          poll = await session.poll(state.conversation_id, state.response_id, abortSignal);
+          poll = await callGenieTool<GenieState>(
+            'genie_poll_response',
+            { conversation_id: state.conversation_id, response_id: state.response_id },
+            abortSignal,
+          );
         } catch (error) {
           // Right after genie_ask (especially a follow-up), Genie may not have registered the
           // response yet and answers "response_id ... not found". Wait and poll again.
