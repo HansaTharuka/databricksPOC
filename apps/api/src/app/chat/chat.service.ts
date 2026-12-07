@@ -25,28 +25,34 @@ export class ChatService {
     return this.threads.get(threadId);
   }
 
-  async chatHandler(request: ChatRequest): Promise<{ threadId: string; stream: ReadableStream<UIMessageChunk> }> {
+  async chatHandler(request: ChatRequest, abortSignal?: AbortSignal): Promise<{ threadId: string; stream: ReadableStream<UIMessageChunk> }> {
     const threadId = request.threadId && this.threads.has(request.threadId) ? request.threadId : randomUUID();
     const history = this.threads.get(threadId) ?? [];
     const latest = request.messages[request.messages.length - 1];
     const messages = [...history, latest];
     this.threads.set(threadId, messages);
 
-    const stream = await this.dispatchToOrchestrator(messages, threadId);
+    const stream = await this.dispatchToOrchestrator(messages, threadId, abortSignal);
     return { threadId, stream: this.captureAssistantReply(stream, threadId) };
   }
 
   /** In-process call into Mastra: no network hop between the API and the agents. */
-  private async dispatchToOrchestrator(messages: UIMessage[], threadId: string): Promise<ReadableStream<UIMessageChunk>> {
+  private async dispatchToOrchestrator(
+    messages: UIMessage[],
+    threadId: string,
+    abortSignal?: AbortSignal,
+  ): Promise<ReadableStream<UIMessageChunk>> {
     this.logger.log(`Dispatching ${messages.length} message(s) to agent "${ORCHESTRATION_AGENT_ID}"`);
     // Request context reaches agents and tools (askGenie uses threadId to continue Genie conversations).
     const requestContext = new RequestContext();
     requestContext.set('threadId', threadId);
+    // askGenie reads this too, so cancelling reaches Genie even through sub-agent delegation.
+    if (abortSignal) requestContext.set('abortSignal', abortSignal);
     const stream = await handleChatStream({
       mastra,
       agentId: ORCHESTRATION_AGENT_ID,
       version: 'v7',
-      params: { messages: messages as any, requestContext },
+      params: { messages: messages as any, requestContext, abortSignal },
     } as any);
     return stream as unknown as ReadableStream<UIMessageChunk>;
   }

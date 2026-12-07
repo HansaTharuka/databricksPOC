@@ -1,11 +1,13 @@
 import { useChat } from '@ai-sdk/react';
 import SendIcon from '@mui/icons-material/Send';
-import { Alert, Box, Chip, CircularProgress, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
+import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
+import { Alert, Box, Chip, IconButton, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import type { UIMessage } from 'ai';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { store, useAppDispatch, useAppSelector } from '../../store';
 import { threadIdReceived } from '../../store/chat-slice';
 import { createChatTransport } from './chat-transport';
+import { GenieResultTable } from './GenieResultTable';
 import { GenieStatusPanel, type GenieStatusData } from './GenieStatusPanel';
 import { Markdown } from './Markdown';
 
@@ -44,7 +46,8 @@ export function ChatScreen({ chatId }: { chatId: string }) {
     [apiBaseUrl, dispatch],
   );
 
-  const { messages, sendMessage, status, error } = useChat({ id: chatId, transport });
+  // stop() aborts the request; the API then cancels the running Genie turn (genie_cancel_response).
+  const { messages, sendMessage, status, error, stop } = useChat({ id: chatId, transport });
   const busy = status === 'submitted' || status === 'streaming';
 
   useEffect(() => {
@@ -70,7 +73,21 @@ export function ChatScreen({ chatId }: { chatId: string }) {
           {messages.map((m) => {
             const isUser = m.role === 'user';
             const agents = delegatedAgents(m);
-            const status = isUser ? undefined : genieStatus(m);
+            const latest = isUser ? undefined : genieStatus(m);
+            // After Stop (or a dropped connection) the API cannot send a final status,
+            // so a panel still "in progress" while the chat is idle was cancelled.
+            const status: GenieStatusData | undefined =
+              latest && latest.status === 'in_progress' && !busy
+                ? {
+                    ...latest,
+                    status: 'cancelled',
+                    title: 'Cancelled',
+                    steps: [
+                      ...latest.steps.map((s) => ({ ...s, state: 'done' as const })),
+                      { label: 'Stopped by you', kind: 'info', state: 'done' },
+                    ],
+                  }
+                : latest;
             const text = messageText(m);
             return (
               <Box key={m.id} sx={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }}>
@@ -102,6 +119,9 @@ export function ChatScreen({ chatId }: { chatId: string }) {
                   ) : (
                     !status && <Typography color="text.secondary">…</Typography>
                   )}
+                  {status?.results?.map((r) => (
+                    <GenieResultTable key={r.itemId} result={r} deepLink={status.deepLink} />
+                  ))}
                 </Paper>
               </Box>
             );
@@ -132,9 +152,17 @@ export function ChatScreen({ chatId }: { chatId: string }) {
           onChange={(e) => setInput(e.target.value)}
           autoFocus
         />
-        <IconButton type="submit" color="primary" disabled={busy || !input.trim()} aria-label="Send">
-          {busy ? <CircularProgress size={22} /> : <SendIcon />}
-        </IconButton>
+        {busy ? (
+          <Tooltip title="Stop">
+            <IconButton color="primary" onClick={() => stop()} aria-label="Stop">
+              <StopCircleOutlinedIcon />
+            </IconButton>
+          </Tooltip>
+        ) : (
+          <IconButton type="submit" color="primary" disabled={!input.trim()} aria-label="Send">
+            <SendIcon />
+          </IconButton>
+        )}
       </Box>
     </Stack>
   );

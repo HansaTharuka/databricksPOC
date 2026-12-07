@@ -19,7 +19,13 @@ export class ChatController {
     }
     this.logger.log(`POST /chat threadId=${body.threadId ?? '(new)'}`);
 
-    const { threadId, stream } = await this.chatService.chatHandler(body);
+    // Aborts the agents (and the running Genie turn) when the browser stops or disconnects.
+    const abort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+
+    const { threadId, stream } = await this.chatService.chatHandler(body, abort.signal);
 
     // Write the SSE stream straight to the Express response (bypasses Nest serialisation).
     pipeUIMessageStreamToResponse({

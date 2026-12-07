@@ -92,7 +92,12 @@ sequenceDiagram
     loop until status is not in_progress
         T->>M: genie_poll_response (retry if "not found")
         M-->>T: status, progress steps, queries
-        T-->>UI: data-genie-status (live status panel)
+        T->>M: genie_get_query_result (each new query)
+        M-->>T: columns, rows
+        T-->>UI: data-genie-status (live status panel + result tables)
+    end
+    opt user presses Stop, timeout or error
+        T->>M: genie_cancel_response
     end
     T-->>G: cleaned answer + Explore in Databricks link
     G-->>O: answer
@@ -106,6 +111,9 @@ sequenceDiagram
    - **Status:** after each poll it streams a `data-genie-status` part, which the UI shows as a live timeline.
    - **Text cleanup:** it strips the notes Genie writes for LLMs from the final text.
    - **Follow-ups:** it stores Genie's `conversation_id` per chat thread, so follow-up questions keep their context.
+   - **Result tables:** for each query Genie runs, it calls `genie_get_query_result` (up to `GENIE_RESULT_ROW_LIMIT` rows) and sends the columns and rows to the UI, which shows them as tables under the answer. Genie's own markdown copy of those tables is dropped from the answer text.
+   - **Cancel:** the Stop button aborts the request. The API then calls `genie_cancel_response`, as it does on timeout or on an error.
+   - **Approvals:** if Genie reports `pending_approval`, it continues with `resumed_by_response_id` once the approval is answered; otherwise it stops and links to Databricks, where the approval happens.
 5. Genie One decides which Genie Agent answers, or writes SQL against the tables directly.
 
 ## Run
@@ -144,6 +152,7 @@ Both apps read the `.env` file in the project root. `.env` is git-ignored; `.env
 | `DATABRICKS_CLIENT_SECRET` | API | | Service principal OAuth secret. **Never commit.** |
 | `DATABRICKS_OAUTH_SCOPE` | API | `ai-gateway genie` | Scopes requested for the token |
 | `GENIE_POLL_TIMEOUT_MS` | API | `180000` | Maximum wait for a Genie answer |
+| `GENIE_RESULT_ROW_LIMIT` | API | `100` | Most rows fetched per query result table (`genie_get_query_result`) |
 
 Only `VITE_*` variables reach the browser, so never give a secret that prefix. Restart `npm run dev` after changing `.env`.
 

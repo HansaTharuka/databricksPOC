@@ -17,11 +17,22 @@ export interface GenieStatusStep {
   state: 'done' | 'active';
 }
 
+export interface GenieResultTable {
+  itemId: string;
+  sql: string;
+  columns: Array<{ name: string; type?: string }>;
+  rows: Array<Array<string | null>>;
+  totalRowCount?: number;
+  truncated: boolean;
+  error?: string;
+}
+
 export interface GenieStatusData {
   title: string;
-  status: 'in_progress' | 'completed' | 'incomplete' | 'failed';
+  status: 'in_progress' | 'completed' | 'incomplete' | 'failed' | 'pending_approval' | 'cancelled';
   steps: GenieStatusStep[];
   queries: Array<{ itemId: string; sql: string }>;
+  results: GenieResultTable[];
   deepLink?: string;
   elapsedMs: number;
 }
@@ -82,7 +93,7 @@ function StepCard({ step }: { step: GenieStatusStep }) {
 /** Genie-style live status: a collapsible timeline of the steps Genie reports while it works. */
 export function GenieStatusPanel({ data }: { data: GenieStatusData }) {
   const working = data.status === 'in_progress';
-  const failed = data.status === 'failed' || data.status === 'incomplete';
+  const failed = data.status !== 'in_progress' && data.status !== 'completed';
   const [expanded, setExpanded] = useState(working);
 
   // Collapse automatically once Genie finishes; the user can expand it again.
