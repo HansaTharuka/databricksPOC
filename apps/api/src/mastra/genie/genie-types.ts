@@ -56,6 +56,10 @@ export function cleanGenieText(text: string): string {
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<details>[\s\S]*?<\/details>/g, '')
     .replace(/:citation\[[^\]]*\]/g, '')
+    // Chart placeholders such as ![Visualization](#viz_...): the Genie view draws the real chart.
+    // Genie glues the placeholder between answer parts with no line break, so it becomes a
+    // paragraph break: the text after it (or a table) must still start on its own line.
+    .replace(/!\[[^\]]*\]\(#viz_[^)]*\)/g, '\n\n')
     .replace(/^\*\*Status:\*\*.*$/m, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
